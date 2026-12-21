@@ -259,7 +259,9 @@ class MainActivity : FragmentActivity() {
         }, 350)
     }
 
-    internal fun updateViewerStatus(message: String) = showStatus(message)
+    internal fun updateViewerStatus(message: String) {
+        runOnUiThread { showStatus(message) }
+    }
 
     private fun showStatus(message: String) {
         if (!this::statusText.isInitialized) return
