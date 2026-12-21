@@ -15,7 +15,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.textview.MaterialTextView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -33,10 +35,10 @@ internal fun isUvcVideoDevice(device: UsbDevice): Boolean =
 
 class MainActivity : FragmentActivity() {
     private lateinit var container: FrameLayout
-    private lateinit var statusPanel: LinearLayout
+    private lateinit var statusPanel: MaterialCardView
     private lateinit var statusText: TextView
-    private lateinit var retryButton: Button
-    private lateinit var dismissStatusButton: TextView
+    private lateinit var retryButton: MaterialButton
+    private lateinit var dismissStatusButton: MaterialButton
     private var pendingFormatRetry: Runnable? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -66,7 +68,7 @@ class MainActivity : FragmentActivity() {
             if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
                 usb.hasPermission(device)
             ) {
-                openViewer(device)
+                showCameraFragment(generation, deviceId)
             } else {
                 showStatus("USB permission denied. Connect the device and retry.")
             }
@@ -91,6 +93,8 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun buildUi() {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
         container = FrameLayout(this).apply { id = View.generateViewId() }
         val root = FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
@@ -100,46 +104,59 @@ class MainActivity : FragmentActivity() {
             ))
         }
 
-        statusText = TextView(this).apply {
+        val header = MaterialTextView(this).apply {
+            text = "USB VIDEO"
+            textSize = 11f
+            letterSpacing = 0.14f
+            setTextColor(0xFFB7C8D8.toInt())
+        }
+        statusText = MaterialTextView(this).apply {
             text = "Connect a USB UVC camera or capture card."
             textSize = 14f
-            setTextColor(android.graphics.Color.WHITE)
+            setTextColor(0xFFF3F5F7.toInt())
+            setPadding(0, dp(5), 0, dp(2))
         }
-        retryButton = Button(this).apply {
-            text = "Retry detection"
+        retryButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Scan again"
+            isAllCaps = false
             setOnClickListener { ensureCameraPermissionAndConnect() }
         }
-        dismissStatusButton = TextView(this).apply {
+        dismissStatusButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTextButtonStyle).apply {
             text = "×"
-            textSize = 28f
-            gravity = Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            setPadding(16, 0, 8, 0)
-            contentDescription = "Hide status panel"
+            textSize = 20f
+            minWidth = dp(44)
+            contentDescription = "Hide status"
             setOnClickListener { statusPanel.visibility = View.GONE }
         }
-        val statusHeader = LinearLayout(this).apply {
+        val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(statusText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(dismissStatusButton, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
+            addView(header, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(dismissStatusButton)
         }
-        statusPanel = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(12, 6, 8, 8)
-            setBackgroundColor(0xCC101820.toInt())
-            addView(statusHeader)
-            addView(retryButton)
+            setPadding(dp(16), dp(10), dp(10), dp(12))
+            addView(titleRow)
+            addView(statusText)
+            addView(retryButton, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) })
+        }
+        statusPanel = MaterialCardView(this).apply {
+            radius = dp(20).toFloat()
+            cardElevation = dp(8).toFloat()
+            setCardBackgroundColor(0xF01B222B.toInt())
+            strokeWidth = dp(1)
+            strokeColor = 0xFF354454.toInt()
+            addView(content)
         }
         root.addView(statusPanel, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP
         ).apply {
-            setMargins(12, 12, 12, 0)
+            setMargins(dp(14), dp(14), dp(14), 0)
         })
         setContentView(root)
     }
@@ -217,7 +234,7 @@ class MainActivity : FragmentActivity() {
             return
         }
         if (usb.hasPermission(device)) {
-            openViewer(device)
+            showCameraFragment(reconnectGeneration, device.deviceId)
             return
         }
 
@@ -243,11 +260,23 @@ class MainActivity : FragmentActivity() {
         usb.requestPermission(device, pending)
     }
 
-    private fun openViewer(device: UsbDevice) {
-        activeDeviceId = device.deviceId
-        val name = device.productName ?: device.deviceName
-        showStatus("Connecting: $name (VID:PID %04X:%04X)".format(device.vendorId, device.productId))
+    private fun showCameraFragment(expectedGeneration: Int, expectedDeviceId: Int) {
+        if (expectedGeneration != reconnectGeneration || isFinishing || isDestroyed) return
+        val usb = getSystemService(Context.USB_SERVICE) as UsbManager
+        val device = usb.deviceList.values.firstOrNull {
+            it.deviceId == expectedDeviceId && isUvcVideoDevice(it)
+        } ?: run {
+            showStatus("USB device is no longer available. Reconnect it and scan again.")
+            return
+        }
+        if (!usb.hasPermission(device)) {
+            showStatus("USB permission is no longer available. Scan again.")
+            return
+        }
+
+        activeDeviceId = expectedDeviceId
         preferences.edit().putString(KEY_FORMAT, FORMAT_MJPEG).apply()
+        statusPanel.visibility = View.GONE
         if (supportFragmentManager.findFragmentByTag(CAMERA_TAG) == null) {
             supportFragmentManager.beginTransaction()
                 .replace(container.id, UvcViewerFragment(), CAMERA_TAG)
@@ -317,13 +346,9 @@ class MainActivity : FragmentActivity() {
             activeDeviceId = null
             if (device == null) showStatus("USB capture device is not connected.")
             else ensureCameraPermissionAndConnect()
-        } else if (device != null && fragment == null &&
-            (activeDeviceId == null || activeDeviceId != device.deviceId)
+        } else if (activeDeviceId == null && device != null && fragment == null &&
+            statusPanel.visibility == View.GONE
         ) {
-            activeDeviceId = null
-            ensureCameraPermissionAndConnect()
-        } else if (device != null && activeDeviceId == device.deviceId && fragment == null) {
-            activeDeviceId = null
             ensureCameraPermissionAndConnect()
         }
     }
