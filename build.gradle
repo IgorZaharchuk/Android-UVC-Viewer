@@ -1,0 +1,27 @@
+buildscript {
+    repositories { google(); mavenCentral(); maven { url "https://jitpack.io" } }
+    dependencies {
+        classpath "com.android.tools.build:gradle:8.10.1"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10"
+    }
+}
+allprojects {
+    configurations.configureEach {
+        exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk7"
+        exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk8"
+    }
+}
+ext {
+    versionNameString = "3.6.0"
+    versionCode = 1
+    versionCompiler = 36
+    versionTarget = 35
+    minSdkVersion = 23
+    javaSourceCompatibility = JavaVersion.VERSION_1_8
+    javaTargetCompatibility = JavaVersion.VERSION_1_8
+    androidXVersion = "1.7.1"
+    ndkVersion = "28.1.13356709"
+    coreKtx = "1.18.0"
+    materialVersion = "1.13.0"
+    constraintlayoutVersion = "2.2.1"
+}
