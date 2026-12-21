@@ -1,0 +1,12 @@
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral(); maven { url = uri("https://jitpack.io") } }
+}
+rootProject.name = "Android-UVC-Viewer"
+include(":app", ":libausbc", ":libuvc", ":libnative")
+project(":libausbc").projectDir = file("uvc/libausbc")
+project(":libuvc").projectDir = file("uvc/libuvc")
+project(":libnative").projectDir = file("uvc/libnative")
