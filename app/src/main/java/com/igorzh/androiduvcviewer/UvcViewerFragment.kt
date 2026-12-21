@@ -50,9 +50,12 @@ class UvcViewerFragment : CameraFragment() {
             val count = frameCount.incrementAndGet()
             val now = SystemClock.elapsedRealtime()
             if (count == 1L) {
-                (activity as? MainActivity)?.updateViewerStatus(
-                    "Video frames received: ${width}×${height}, callback format=${format.name}"
-                )
+                mainHandler.post {
+                    if (isAdded && ::statusText.isInitialized) statusText.visibility = View.GONE
+                    (activity as? MainActivity)?.updateViewerStatus(
+                        "Video frames received: ${width}×${height}, callback format=${format.name}"
+                    )
+                }
             }
             if (now - lastFpsSampleAtMs >= 1000L) {
                 val elapsed = (now - lastFpsSampleAtMs).coerceAtLeast(1L)
@@ -141,6 +144,7 @@ class UvcViewerFragment : CameraFragment() {
                 lastFpsSampleCount = 0L
                 addPreviewDataCallBack(previewCallback)
                 statusText.text = "Camera opened; waiting for decoded frames…"
+                statusText.visibility = View.VISIBLE
                 (activity as? MainActivity)?.updateViewerStatus("UVC device opened. Waiting for video…")
                 val generation = SystemClock.elapsedRealtime()
                 mainHandler.postDelayed({
@@ -157,9 +161,11 @@ class UvcViewerFragment : CameraFragment() {
             ICameraStateCallBack.State.CLOSED -> {
                 removePreviewDataCallBack(previewCallback)
                 statusText.text = "UVC camera closed"
+                statusText.visibility = View.GONE
                 (activity as? MainActivity)?.updateViewerStatus("UVC camera closed.")
             }
             ICameraStateCallBack.State.ERROR -> {
+                statusText.visibility = View.GONE
                 if (fallbackStarted.compareAndSet(false, true)) {
                     (activity as? MainActivity)?.retryWithNextFormat(
                         requestedFormat,
