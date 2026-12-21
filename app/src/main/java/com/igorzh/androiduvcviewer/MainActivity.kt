@@ -211,6 +211,15 @@ class MainActivity : FragmentActivity() {
             unregisterReceiver(usbReceiver)
             usbReceiverRegistered = false
         }
+        // Do not keep a stale AUSBC Fragment/USB handle while the Activity is stopped.
+        // Recreate the session through the normal permission gate when we return.
+        invalidatePendingCameraWork()
+        supportFragmentManager.findFragmentByTag(CAMERA_TAG)?.let {
+            supportFragmentManager.beginTransaction()
+                .remove(it)
+                .commitNowAllowingStateLoss()
+        }
+        activeDeviceId = null
         super.onStop()
     }
 
