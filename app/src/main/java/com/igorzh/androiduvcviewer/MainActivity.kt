@@ -121,7 +121,7 @@ class MainActivity : FragmentActivity() {
             isAllCaps = false
             setOnClickListener { ensureCameraPermissionAndConnect() }
         }
-        dismissStatusButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTextButtonStyle).apply {
+        dismissStatusButton = MaterialButton(this).apply {
             text = "×"
             textSize = 20f
             minWidth = dp(44)
