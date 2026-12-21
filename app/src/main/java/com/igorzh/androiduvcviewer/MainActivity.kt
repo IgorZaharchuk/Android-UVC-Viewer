@@ -317,9 +317,13 @@ class MainActivity : FragmentActivity() {
             activeDeviceId = null
             if (device == null) showStatus("USB capture device is not connected.")
             else ensureCameraPermissionAndConnect()
-        } else if (activeDeviceId == null && device != null && fragment == null &&
-            statusPanel.visibility != View.GONE
+        } else if (device != null && fragment == null &&
+            (activeDeviceId == null || activeDeviceId != device.deviceId)
         ) {
+            activeDeviceId = null
+            ensureCameraPermissionAndConnect()
+        } else if (device != null && activeDeviceId == device.deviceId && fragment == null) {
+            activeDeviceId = null
             ensureCameraPermissionAndConnect()
         }
     }
