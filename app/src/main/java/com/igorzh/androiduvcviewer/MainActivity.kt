@@ -346,9 +346,12 @@ class MainActivity : FragmentActivity() {
             activeDeviceId = null
             if (device == null) showStatus("USB capture device is not connected.")
             else ensureCameraPermissionAndConnect()
-        } else if (activeDeviceId == null && device != null && fragment == null &&
-            statusPanel.visibility == View.GONE
+        } else if (device != null && fragment == null &&
+            (activeDeviceId == null || activeDeviceId == device.deviceId)
         ) {
+            // Activity may survive while AUSBC's Fragment is destroyed/recreated.
+            // Re-enter the same permission gate and build a fresh camera session.
+            activeDeviceId = null
             ensureCameraPermissionAndConnect()
         }
     }
