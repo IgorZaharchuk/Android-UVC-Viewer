@@ -36,6 +36,8 @@ class MainActivity : FragmentActivity() {
     private lateinit var statusPanel: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var retryButton: Button
+    private lateinit var dismissStatusButton: TextView
+    private var pendingFormatRetry: Runnable? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val permissionAction by lazy { "$packageName.USB_PERMISSION" }
@@ -104,15 +106,32 @@ class MainActivity : FragmentActivity() {
             setTextColor(android.graphics.Color.WHITE)
         }
         retryButton = Button(this).apply {
-            text = "Detect / reconnect"
-            setOnClickListener { ensureCameraPermissionAndConnect() }
+            text = "Retry detection"
+            setOnClickListener { requestCameraPermission() }
+        }
+        dismissStatusButton = TextView(this).apply {
+            text = "×"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding(16, 0, 8, 0)
+            contentDescription = "Hide status panel"
+            setOnClickListener { statusPanel.visibility = View.GONE }
+        }
+        val statusHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(statusText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(dismissStatusButton, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
         }
         statusPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 10, 16, 10)
+            setPadding(12, 6, 8, 8)
             setBackgroundColor(0xCC101820.toInt())
-            addView(statusText)
+            addView(statusHeader)
             addView(retryButton)
         }
         root.addView(statusPanel, FrameLayout.LayoutParams(
@@ -156,7 +175,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        reconnectGeneration++
+        invalidatePendingCameraWork()
         mainHandler.removeCallbacksAndMessages(null)
         if (permissionReceiverRegistered) {
             unregisterReceiver(permissionReceiver)
@@ -228,6 +247,7 @@ class MainActivity : FragmentActivity() {
         activeDeviceId = device.deviceId
         val name = device.productName ?: device.deviceName
         showStatus("Connecting: $name (VID:PID %04X:%04X)".format(device.vendorId, device.productId))
+        preferences.edit().putString(KEY_FORMAT, FORMAT_MJPEG).apply()
         if (supportFragmentManager.findFragmentByTag(CAMERA_TAG) == null) {
             supportFragmentManager.beginTransaction()
                 .replace(container.id, UvcViewerFragment(), CAMERA_TAG)
@@ -243,24 +263,37 @@ class MainActivity : FragmentActivity() {
         }
         preferences.edit().putString(KEY_FORMAT, next).apply()
         showStatus("MJPEG stream did not start; retrying with YUYV…")
-        mainHandler.postDelayed({
-            if (isFinishing || isDestroyed) return@postDelayed
+        pendingFormatRetry?.let(mainHandler::removeCallbacks)
+        val generation = reconnectGeneration
+        val retry = Runnable {
+            pendingFormatRetry = null
+            if (generation != reconnectGeneration || isFinishing || isDestroyed) return@Runnable
             val usb = getSystemService(Context.USB_SERVICE) as UsbManager
-            val device = usb.deviceList.values.firstOrNull {
-                it.deviceId == activeDeviceId && isUvcVideoDevice(it)
-            }
-            if (device == null || !usb.hasPermission(device)) {
+            val device = usb.deviceList.values.firstOrNull(::isUvcVideoDevice)
+            if (device == null || device.deviceId != activeDeviceId || !usb.hasPermission(device)) {
                 showStatus("USB device or permission is no longer available.")
-                return@postDelayed
+                return@Runnable
             }
             supportFragmentManager.beginTransaction()
                 .replace(container.id, UvcViewerFragment(), CAMERA_TAG)
                 .commit()
-        }, 350)
+        }
+        pendingFormatRetry = retry
+        mainHandler.postDelayed(retry, 500)
     }
 
     internal fun updateViewerStatus(message: String) {
-        runOnUiThread { showStatus(message) }
+        runOnUiThread {
+            if (!this::statusText.isInitialized) return@runOnUiThread
+            statusText.text = message
+            if (message.startsWith("Video frames received:") ||
+                message.startsWith("Preview active")
+            ) {
+                statusPanel.visibility = View.GONE
+            } else if (message.startsWith("UVC error:") || message.startsWith("UVC camera closed")) {
+                statusPanel.visibility = View.VISIBLE
+            }
+        }
     }
 
     private fun showStatus(message: String) {
@@ -270,34 +303,69 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun reconcileUsbSession() {
+        if (!this::statusPanel.isInitialized || isFinishing || isDestroyed) return
         val usb = getSystemService(Context.USB_SERVICE) as UsbManager
         val device = usb.deviceList.values.firstOrNull(::isUvcVideoDevice)
+        val fragment = supportFragmentManager.findFragmentByTag(CAMERA_TAG)
         if (activeDeviceId != null && device?.deviceId != activeDeviceId) {
-            onDeviceDetached(null)
-        } else if (activeDeviceId == null && device != null) {
-            ensureCameraPermissionAndConnect()
+            invalidatePendingCameraWork()
+            fragment?.let {
+                supportFragmentManager.beginTransaction()
+                    .remove(it)
+                    .commitNowAllowingStateLoss()
+            }
+            activeDeviceId = null
+            if (device == null) showStatus("USB capture device is not connected.")
+            else requestCameraPermission()
+        } else if (activeDeviceId == null && device != null && fragment == null &&
+            statusPanel.visibility != View.GONE
+        ) {
+            requestCameraPermission()
         }
     }
 
-    private fun onDeviceDetached(device: UsbDevice?) {
+    private fun invalidatePendingCameraWork() {
         reconnectGeneration++
+        pendingFormatRetry?.let(mainHandler::removeCallbacks)
+        pendingFormatRetry = null
+    }
+
+    private fun onDeviceDetached(device: UsbDevice?) {
+        invalidatePendingCameraWork()
         activeDeviceId = null
         supportFragmentManager.findFragmentByTag(CAMERA_TAG)?.let {
             supportFragmentManager.beginTransaction()
                 .remove(it)
                 .commitNowAllowingStateLoss()
         }
-        showStatus("USB video device disconnected.")
+        showStatus("USB video device disconnected. Camera resources released.")
     }
 
     private fun scheduleReconnect() {
         val generation = ++reconnectGeneration
-        mainHandler.postDelayed({
-            if (generation != reconnectGeneration || isFinishing || isDestroyed) return@postDelayed
+        fun checkForDevice(attempt: Int) {
+            if (generation != reconnectGeneration || isFinishing || isDestroyed ||
+                !usbReceiverRegistered
+            ) return
             val usb = getSystemService(Context.USB_SERVICE) as UsbManager
             val device = usb.deviceList.values.firstOrNull(::isUvcVideoDevice)
-            if (device != null) ensureCameraPermissionAndConnect()
-        }, 300)
+            if (device != null) {
+                supportFragmentManager.findFragmentByTag(CAMERA_TAG)?.let {
+                    supportFragmentManager.beginTransaction()
+                        .remove(it)
+                        .commitNowAllowingStateLoss()
+                }
+                activeDeviceId = null
+                requestCameraPermission()
+                return
+            }
+            if (attempt < 20) {
+                mainHandler.postDelayed({ checkForDevice(attempt + 1) }, 300)
+            } else {
+                showStatus("USB device did not become available. Connect it and tap Retry detection.")
+            }
+        }
+        mainHandler.postDelayed({ checkForDevice(0) }, 250)
     }
 
     private fun usbDeviceFrom(intent: Intent): UsbDevice? =
