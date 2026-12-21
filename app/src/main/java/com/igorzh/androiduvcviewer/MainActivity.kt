@@ -38,7 +38,6 @@ class MainActivity : FragmentActivity() {
     private lateinit var statusPanel: MaterialCardView
     private lateinit var statusText: TextView
     private lateinit var retryButton: MaterialButton
-    private lateinit var dismissStatusButton: MaterialButton
     private var pendingFormatRetry: Runnable? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -121,23 +120,10 @@ class MainActivity : FragmentActivity() {
             isAllCaps = false
             setOnClickListener { ensureCameraPermissionAndConnect() }
         }
-        dismissStatusButton = MaterialButton(this).apply {
-            text = "×"
-            textSize = 20f
-            minWidth = dp(44)
-            contentDescription = "Hide status"
-            setOnClickListener { statusPanel.visibility = View.GONE }
-        }
-        val titleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(header, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(dismissStatusButton)
-        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(10), dp(10), dp(12))
-            addView(titleRow)
+            addView(header)
             addView(statusText)
             addView(retryButton, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
