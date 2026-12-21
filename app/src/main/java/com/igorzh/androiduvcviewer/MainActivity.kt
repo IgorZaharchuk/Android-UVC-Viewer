@@ -156,7 +156,8 @@ class MainActivity : FragmentActivity() {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP
         ).apply {
-            setMargins(dp(14), dp(14), dp(14), 0)
+            // Keep the Material status panel below Android status-bar icons/cutouts.
+            setMargins(dp(14), dp(56), dp(14), 0)
         })
         setContentView(root)
     }
@@ -176,6 +177,10 @@ class MainActivity : FragmentActivity() {
             }
             usbReceiverRegistered = true
         }
+        // USB detach broadcasts are occasionally missed by vendor USB stacks.
+        // Verify the active device while foregrounded so a frozen TextureView cannot linger.
+        mainHandler.removeCallbacks(usbPresenceWatchdog)
+        mainHandler.post(usbPresenceWatchdog)
     }
 
     override fun onResume() {
@@ -201,6 +206,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
+        mainHandler.removeCallbacks(usbPresenceWatchdog)
         if (usbReceiverRegistered) {
             unregisterReceiver(usbReceiver)
             usbReceiverRegistered = false
@@ -348,6 +354,25 @@ class MainActivity : FragmentActivity() {
         statusPanel.visibility = View.VISIBLE
     }
 
+    private val usbPresenceWatchdog = object : Runnable {
+        override fun run() {
+            if (!usbReceiverRegistered || isFinishing || isDestroyed) return
+            val expectedId = activeDeviceId
+            if (expectedId != null) {
+                val usb = getSystemService(Context.USB_SERVICE) as UsbManager
+                val stillPresent = usb.deviceList.values.any {
+                    it.deviceId == expectedId && isUvcVideoDevice(it)
+                }
+                if (!stillPresent) {
+                    onDeviceDetached(null)
+                }
+            }
+            if (usbReceiverRegistered && !isFinishing && !isDestroyed) {
+                mainHandler.postDelayed(this, 500)
+            }
+        }
+    }
+
     private fun reconcileUsbSession() {
         if (!this::statusPanel.isInitialized || isFinishing || isDestroyed) return
         val usb = getSystemService(Context.USB_SERVICE) as UsbManager
@@ -363,9 +388,7 @@ class MainActivity : FragmentActivity() {
             activeDeviceId = null
             if (device == null) showStatus("USB capture device is not connected.")
             else ensureCameraPermissionAndConnect()
-        } else if (device != null && fragment == null &&
-            (activeDeviceId == null || activeDeviceId == device.deviceId)
-        ) {
+        } else if (device != null && fragment == null && activeDeviceId == null) {
             // Activity may survive while AUSBC's Fragment is destroyed/recreated.
             // Re-enter the same permission gate and build a fresh camera session.
             activeDeviceId = null
