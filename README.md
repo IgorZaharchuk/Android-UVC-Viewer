@@ -20,7 +20,7 @@ Requirements: JDK 17, Android SDK Platform 36, Android NDK 28.1.13356709, CMake 
 Prepare the pinned UVC sources, then build:
 
 ```bash
-./scripts/prepare_uvc.sh
+bash scripts/prepare_uvc.sh
 gradle assembleDebug
 ```
 
