@@ -177,10 +177,6 @@ class MainActivity : FragmentActivity() {
             }
             usbReceiverRegistered = true
         }
-        // USB detach broadcasts are occasionally missed by vendor USB stacks.
-        // Verify the active device while foregrounded so a frozen TextureView cannot linger.
-        mainHandler.removeCallbacks(usbPresenceWatchdog)
-        mainHandler.post(usbPresenceWatchdog)
     }
 
     override fun onResume() {
@@ -206,20 +202,12 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
-        mainHandler.removeCallbacks(usbPresenceWatchdog)
         if (usbReceiverRegistered) {
             unregisterReceiver(usbReceiver)
             usbReceiverRegistered = false
         }
-        // Do not keep a stale AUSBC Fragment/USB handle while the Activity is stopped.
-        // Recreate the session through the normal permission gate when we return.
-        invalidatePendingCameraWork()
-        supportFragmentManager.findFragmentByTag(CAMERA_TAG)?.let {
-            supportFragmentManager.beginTransaction()
-                .remove(it)
-                .commitNowAllowingStateLoss()
-        }
-        activeDeviceId = null
+        // Match DroneGCS: keep the camera Fragment across Activity stop/start.
+        // onResume() reconciles the actual USB device and replaces only stale sessions.
         super.onStop()
     }
 
@@ -229,6 +217,10 @@ class MainActivity : FragmentActivity() {
         if (permissionReceiverRegistered) {
             unregisterReceiver(permissionReceiver)
             permissionReceiverRegistered = false
+        }
+        if (usbReceiverRegistered) {
+            unregisterReceiver(usbReceiver)
+            usbReceiverRegistered = false
         }
         super.onDestroy()
     }
@@ -363,25 +355,6 @@ class MainActivity : FragmentActivity() {
         statusPanel.visibility = View.VISIBLE
     }
 
-    private val usbPresenceWatchdog = object : Runnable {
-        override fun run() {
-            if (!usbReceiverRegistered || isFinishing || isDestroyed) return
-            val expectedId = activeDeviceId
-            if (expectedId != null) {
-                val usb = getSystemService(Context.USB_SERVICE) as UsbManager
-                val stillPresent = usb.deviceList.values.any {
-                    it.deviceId == expectedId && isUvcVideoDevice(it)
-                }
-                if (!stillPresent) {
-                    onDeviceDetached(null)
-                }
-            }
-            if (usbReceiverRegistered && !isFinishing && !isDestroyed) {
-                mainHandler.postDelayed(this, 500)
-            }
-        }
-    }
-
     private fun reconcileUsbSession() {
         if (!this::statusPanel.isInitialized || isFinishing || isDestroyed) return
         val usb = getSystemService(Context.USB_SERVICE) as UsbManager
@@ -397,10 +370,11 @@ class MainActivity : FragmentActivity() {
             activeDeviceId = null
             if (device == null) showStatus("USB capture device is not connected.")
             else ensureCameraPermissionAndConnect()
-        } else if (device != null && fragment == null && activeDeviceId == null) {
-            // Activity may survive while AUSBC's Fragment is destroyed/recreated.
-            // Re-enter the same permission gate and build a fresh camera session.
-            activeDeviceId = null
+        } else if (activeDeviceId == null && device != null &&
+            fragment == null && statusPanel.visibility == View.GONE
+        ) {
+            // Same guard as DroneGCS: only recreate an absent session when the
+            // status/permission overlay is hidden, avoiding duplicate permission requests.
             ensureCameraPermissionAndConnect()
         }
     }
