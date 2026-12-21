@@ -107,7 +107,7 @@ class MainActivity : FragmentActivity() {
         }
         retryButton = Button(this).apply {
             text = "Retry detection"
-            setOnClickListener { requestCameraPermission() }
+            setOnClickListener { ensureCameraPermissionAndConnect() }
         }
         dismissStatusButton = TextView(this).apply {
             text = "×"
@@ -316,11 +316,11 @@ class MainActivity : FragmentActivity() {
             }
             activeDeviceId = null
             if (device == null) showStatus("USB capture device is not connected.")
-            else requestCameraPermission()
+            else ensureCameraPermissionAndConnect()
         } else if (activeDeviceId == null && device != null && fragment == null &&
             statusPanel.visibility != View.GONE
         ) {
-            requestCameraPermission()
+            ensureCameraPermissionAndConnect()
         }
     }
 
@@ -356,7 +356,7 @@ class MainActivity : FragmentActivity() {
                         .commitNowAllowingStateLoss()
                 }
                 activeDeviceId = null
-                requestCameraPermission()
+                ensureCameraPermissionAndConnect()
                 return
             }
             if (attempt < 20) {
